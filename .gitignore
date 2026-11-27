@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.DS_Store
+.vercel
+
+# Dữ liệu hợp đồng thật: KHÔNG commit
+supabase/seed.private.sql
+src/lib/mock-data.private.json
+*.private.*
