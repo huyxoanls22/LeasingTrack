@@ -40,3 +40,5 @@ table.t td { padding:8px; border-bottom:1px solid #EDF1F4; vertical-align:top; }
 table.t td.r, table.t th.r { text-align:right; }
 .login { max-width:380px; margin:12vh auto; padding:0 20px; }
 @media (max-width: 720px) { .two { grid-template-columns:1fr; } main { padding:18px 14px 50px; } .nav { padding:12px 14px; } }
+
+.lnk { font:inherit; background:none; border:0; padding:6px 4px; color:var(--teal); cursor:pointer; text-decoration:underline; min-height:36px; }
