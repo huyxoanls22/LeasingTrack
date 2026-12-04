@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useData } from "../lib/store";
 import {
-  activeOrLatest, BUCKETS, bucketIndex, debtLines, lateInterest, mgfMonthly, minBill, summarizeDebt, svcMonthly, termsOf, vatOf,
+  activeOrLatest, BUCKETS, bucketIndex, debtLines, lateInterest, summarizeDebt, termsOf, minBillGross,
 } from "../lib/domain";
 import { fmtDate, tr, vnd } from "../lib/format";
 import { Card } from "../components/ui";
@@ -80,17 +80,17 @@ export default function Debt() {
       )}
 
       <Card>
-        <div className="hd"><p className="h">Phải thu tối thiểu mỗi tháng theo hợp đồng</p><span className="sub">đồng · cột "chưa VAT" và "gồm VAT" (VAT 10%) · khi MGF đã áp dụng · để đối chiếu với sổ</span></div>
+        <div className="hd"><p className="h">Phải thu tối thiểu mỗi tháng theo hợp đồng</p><span className="sub">đồng, đã gồm VAT 10% · khi MGF đã áp dụng · để đối chiếu với sổ</span></div>
         <div style={{ overflowX: "auto" }}><table className="t">
-          <thead><tr><th>Gian hàng</th><th className="r">Tiền thuê tối thiểu (chưa VAT)</th><th className="r">VAT 10%</th><th className="r">Tiền thuê gồm VAT</th><th className="r">Phí dịch vụ</th><th className="r">Khác</th><th className="r">Tổng chưa VAT</th><th className="r">Tổng gồm VAT</th><th>Ghi chú</th></tr></thead>
+          <thead><tr><th>Gian hàng</th><th className="r">Tiền thuê tối thiểu</th><th className="r">Phí dịch vụ</th><th className="r">Khác</th><th className="r">Tổng</th><th>Ghi chú</th></tr></thead>
           <tbody>
-            {[...live].sort((a, b) => minBill(b.cur!) - minBill(a.cur!)).map(({ t, cur }) => {
+            {[...live].sort((a, b) => minBillGross(b.cur!).total - minBillGross(a.cur!).total).map(({ t, cur }) => {
               const c = cur!;
+              const g = minBillGross(c);
               const notes: string[] = [];
               if (c.mgf_waive_to && c.mgf_waive_to >= today.toISOString().slice(0, 10)) notes.push("MGF miễn đến " + fmtDate(c.mgf_waive_to));
               if (c.period_days) notes.push(`mỗi kỳ ${c.period_days} ngày`);
               if (c.svc_amount == null) notes.push("thiếu phí dịch vụ");
-              if (c.staff_fee) notes.push("phí tư vấn chưa VAT");
               if (c.storage_fee) notes.push("gồm thuê kho");
               notes.push(c.tiers ? "hoặc % doanh thu theo bậc" : `hoặc ${c.pct}% doanh thu nếu lớn hơn`);
               if (c.svc_pct) notes.push(`+ ${c.svc_pct}% doanh thu vào phí dịch vụ`);
@@ -98,13 +98,10 @@ export default function Debt() {
               return (
                 <tr key={t.id}>
                   <td><Link to={`/gian-hang/${t.id}`}>{t.name}</Link></td>
-                  <td className="r">{vnd(mgfMonthly(c))}</td>
-                  <td className="r">{vnd(vatOf(mgfMonthly(c)))}</td>
-                  <td className="r" style={{ fontWeight: 700 }}>{vnd(mgfMonthly(c) + vatOf(mgfMonthly(c)))}</td>
-                  <td className="r">{svcMonthly(c) == null ? "—" : vnd(svcMonthly(c))}</td>
-                  <td className="r">{c.staff_fee + c.storage_fee ? vnd(c.staff_fee + c.storage_fee) : "—"}</td>
-                  <td className="r" style={{ fontWeight: 700 }}>{vnd(minBill(c))}</td>
-                  <td className="r" style={{ fontWeight: 700 }}>{vnd(minBill(c) + vatOf(minBill(c)))}</td>
+                  <td className="r">{vnd(g.rent)}</td>
+                  <td className="r">{g.svc == null ? "—" : vnd(g.svc)}</td>
+                  <td className="r">{g.other ? vnd(g.other) : "—"}</td>
+                  <td className="r" style={{ fontWeight: 700 }}>{vnd(g.total)}</td>
                   <td className="sub">{expired && <span className="red">điều khoản đã hết {fmtDate(c.effective_to)} · </span>}{notes.join(" · ")}</td>
                 </tr>
               );

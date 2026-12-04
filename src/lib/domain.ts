@@ -37,6 +37,16 @@ export const minBill = (t: Term): number => mgfMonthly(t) + (svcMonthly(t) ?? 0)
 export const VAT_RATE = 0.1;
 export const vatOf = (net: number): number => Math.round(net * VAT_RATE);
 
+const withVat = (net: number): number => net + vatOf(net);
+/** Phải thu tối thiểu mỗi tháng, đã gồm VAT 10%. VAT tính riêng từng khoản rồi cộng, để các cột cộng ra đúng tổng. */
+export function minBillGross(t: Term): { rent: number; svc: number | null; other: number; total: number } {
+  const s = svcMonthly(t);
+  const rent = withVat(mgfMonthly(t));
+  const svc = s == null ? null : withVat(s);
+  const other = withVat(t.staff_fee + t.storage_fee);
+  return { rent, svc, other, total: rent + (svc ?? 0) + other };
+}
+
 export const coverMonths = (t: Term): number | null => {
   const m = minBill(t);
   return m > 0 ? t.deposit_amount / m : null;

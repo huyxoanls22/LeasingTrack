@@ -188,3 +188,23 @@ describe("VAT phải thu tối thiểu (Nagomiya)", () => {
     expect(net + vatOf(net)).toBe(17182176);
   });
 });
+
+describe("minBillGross: mọi khoản đã gồm VAT 10%", () => {
+  it("Nagomiya: thuê 17.182.176, dịch vụ 3.006.881, tổng 20.189.057", async () => {
+    const { minBillGross } = await import("./domain");
+    const t = { mgf_amount: 1017600, mgf_unit: "per_m2", area: 15.35, svc_amount: 178080, svc_unit: "per_m2", staff_fee: 0, storage_fee: 0 } as never;
+    const g = minBillGross(t);
+    expect(g.rent).toBe(17182176);
+    expect(g.svc).toBe(3006881);
+    expect(g.other).toBe(0);
+    expect(g.total).toBe(20189057);
+  });
+  it("Camera On: khoản khác 4.500.000 thành 4.950.000, thiếu phí dịch vụ thì svc = null", async () => {
+    const { minBillGross } = await import("./domain");
+    const t = { mgf_amount: 14000000, mgf_unit: "fixed", area: 13.25, svc_amount: null, svc_unit: "per_m2", staff_fee: 4500000, storage_fee: 0 } as never;
+    const g = minBillGross(t);
+    expect(g.svc).toBeNull();
+    expect(g.other).toBe(4950000);
+    expect(g.total).toBe(15400000 + 4950000);
+  });
+});
