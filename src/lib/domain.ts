@@ -33,6 +33,10 @@ export const svcMonthly = (t: Term): number | null =>
   t.svc_amount == null ? null : t.svc_unit === "fixed" ? t.svc_amount : t.svc_amount * t.area;
 /** Phải thu tối thiểu mỗi tháng (hoặc mỗi kỳ), chưa gồm VAT, khi MGF đã áp dụng */
 export const minBill = (t: Term): number => mgfMonthly(t) + (svcMonthly(t) ?? 0) + t.staff_fee + t.storage_fee;
+/** VAT cho thuê và dịch vụ: 10%. Làm tròn đến đồng, như hóa đơn. */
+export const VAT_RATE = 0.1;
+export const vatOf = (net: number): number => Math.round(net * VAT_RATE);
+
 export const coverMonths = (t: Term): number | null => {
   const m = minBill(t);
   return m > 0 ? t.deposit_amount / m : null;

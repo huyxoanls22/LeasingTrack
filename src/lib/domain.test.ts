@@ -177,3 +177,14 @@ describe("chia sẻ doanh thu theo tăng trưởng", () => {
     expect(growthPct(120, 0)).toBeNull();
   });
 });
+
+describe("VAT phải thu tối thiểu (Nagomiya)", () => {
+  it("MGF 1.017.600/m2 x 15,35 m2 = 15.620.160, VAT 1.562.016, gồm VAT 17.182.176", async () => {
+    const { mgfMonthly, vatOf } = await import("./domain");
+    const t = { mgf_amount: 1017600, mgf_unit: "per_m2", area: 15.35 } as never;
+    const net = mgfMonthly(t);
+    expect(net).toBe(15620160);
+    expect(vatOf(net)).toBe(1562016);
+    expect(net + vatOf(net)).toBe(17182176);
+  });
+});
