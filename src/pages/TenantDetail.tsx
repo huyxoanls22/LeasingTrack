@@ -6,6 +6,7 @@ import {
   minBillGross, prevYearPeriod, summarizeDebt, svcMonthly, termsOf, termAt, toDate,
 } from "../lib/domain";
 import { fmtDate, num, parseNum, vnd } from "../lib/format";
+import { supabase } from "../lib/supabase";
 import { violationByCode } from "../lib/penalties";
 import { Card, Kpi } from "../components/ui";
 import TermForm from "./TermForm";
@@ -44,6 +45,20 @@ export default function TenantDetail() {
 
   const done = async () => { setForm(null); await reload(); };
 
+  const [liqErr, setLiqErr] = useState<string | null>(null);
+  const toggleLiquidated = async () => {
+    const next = !t.liquidated;
+    const ok = window.confirm(next
+      ? `Đánh dấu "${t.name}" ĐÃ THANH LÝ (đã chấm dứt và hoàn trả mặt bằng)?\n\nGian hàng sẽ rời khỏi Việc cần làm, công nợ tối thiểu và biên bản. Dữ liệu giữ nguyên, bỏ đánh dấu được.`
+      : `Bỏ đánh dấu đã thanh lý của "${t.name}"?`);
+    if (!ok) return;
+    setLiqErr(null);
+    const { data: upd, error } = await supabase.from("tenants").update({ liquidated: next }).eq("id", t.id).select("id");
+    if (error) return setLiqErr(error.message);
+    if (!upd || upd.length === 0) return setLiqErr("Không cập nhật được (không có quyền hoặc gian hàng không còn).");
+    await reload();
+  };
+
   return (
     <main>
       <div className="hd">
@@ -51,6 +66,8 @@ export default function TenantDetail() {
         <h1>{t.name}</h1>
         <span className="sub">{t.legal_name}</span>
         {t.liquidated && <span className="chip">đã thanh lý</span>}
+        <button type="button" className="lnk" onClick={() => void toggleLiquidated()}>{t.liquidated ? "Bỏ đánh dấu đã thanh lý" : "Đánh dấu đã thanh lý"}</button>
+        {liqErr && <span className="sub" style={{ color: "#D92D20" }}>{liqErr}</span>}
       </div>
 
       <div className="row">
