@@ -208,3 +208,32 @@ describe("minBillGross: mọi khoản đã gồm VAT 10%", () => {
     expect(g.total).toBe(15400000 + 4950000);
   });
 });
+
+describe("tenantBucket: lọc gian hàng", () => {
+  const T = (liquidated: boolean) => ({ id: "t", liquidated }) as never;
+  const cs = (state: string, daysLeft: number | null) => ({ state, end: null, daysLeft }) as never;
+  it("đã thanh lý ưu tiên trước mọi trạng thái khác", async () => {
+    const { tenantBucket } = await import("./domain");
+    expect(tenantBucket(T(true), cs("active", 400))).toBe("liquidated");
+    expect(tenantBucket(T(true), cs("expired", -10))).toBe("liquidated");
+  });
+  it("hết hạn, sắp hết hạn (<= 180 ngày), còn hạn, chưa có điều khoản", async () => {
+    const { tenantBucket } = await import("./domain");
+    expect(tenantBucket(T(false), cs("expired", -1))).toBe("expired");
+    expect(tenantBucket(T(false), cs("active", 0))).toBe("soon");
+    expect(tenantBucket(T(false), cs("active", 180))).toBe("soon");
+    expect(tenantBucket(T(false), cs("active", 181))).toBe("active");
+    expect(tenantBucket(T(false), cs("none", null))).toBe("none");
+  });
+});
+
+describe("expectedGross: tính thử gồm VAT", () => {
+  it("Nagomiya: thuê 17.182.176 + dịch vụ 3.006.881 = 20.189.057", async () => {
+    const { expectedFee, expectedGross } = await import("./domain");
+    const t = { price_structure: "max", mgf_amount: 1017600, mgf_unit: "per_m2", area: 15.35, pct: 22, svc_amount: 178080, svc_unit: "per_m2", svc_pct: 0, staff_fee: 0, storage_fee: 0, mgf_waive_to: null, tiers: null, growth_tiers: null } as never;
+    const g = expectedGross(expectedFee(t, "2026-12", 10_000_000, null));
+    expect(g.rent).toBe(17182176);
+    expect(g.service).toBe(3006881);
+    expect(g.total).toBe(20189057);
+  });
+});

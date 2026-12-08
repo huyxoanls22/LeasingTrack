@@ -34,7 +34,7 @@ export default function Today() {
 
   return (
     <main>
-      <div className="hd"><h1>Hôm nay</h1><span className="sub">{fmtDate(today.toISOString())} · số tiền chưa gồm VAT trừ khi ghi khác</span></div>
+      <div className="hd"><h1>Hôm nay</h1><span className="sub">{fmtDate(today.toISOString())} · số tiền đã gồm VAT trừ khi ghi khác (tiền cọc theo hợp đồng)</span></div>
       <div className="row">
         <Kpi label="Hợp đồng quá hạn, chưa thấy gia hạn" value={v.expired} cls={v.expired ? "red" : ""}
           note={v.expired ? `lâu nhất ${v.longestExpired.name} (${v.longestExpired.days} ngày)` : "không có"} />

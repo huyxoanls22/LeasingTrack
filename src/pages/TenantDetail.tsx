@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useData } from "../lib/store";
 import {
-  activeOrLatest, contractStatus, coverMonths, debtLines, deviations, expectedFee, feeLabel, lateInterest, mgfMonthly, mgfStatus,
-  minBill, prevYearPeriod, summarizeDebt, svcMonthly, termsOf, termAt, toDate,
+  activeOrLatest, contractStatus, coverMonths, debtLines, deviations, expectedFee, expectedGross, feeLabel, lateInterest, mgfMonthly, mgfStatus,
+  minBillGross, prevYearPeriod, summarizeDebt, svcMonthly, termsOf, termAt, toDate,
 } from "../lib/domain";
 import { fmtDate, num, parseNum, vnd } from "../lib/format";
 import { violationByCode } from "../lib/penalties";
@@ -40,6 +40,7 @@ export default function TenantDetail() {
   const revenue = revNum ?? stored ?? null;
   const prevRev = revs.find((r) => r.period === prevYearPeriod(period))?.amount ?? null;
   const exp = periodTerm && revenue != null && isFinite(revenue) ? expectedFee(periodTerm, period, revenue, prevRev) : null;
+  const gx = exp ? expectedGross(exp) : null;
 
   const done = async () => { setForm(null); await reload(); };
 
@@ -56,7 +57,7 @@ export default function TenantDetail() {
         <Kpi label="Hợp đồng" value={t.liquidated ? "Đã thanh lý" : cs.state === "expired" ? `Hết ${-(cs.daysLeft ?? 0)} ngày` : cs.state === "none" ? "Chưa có" : `Còn ${cs.daysLeft} ngày`}
           cls={cs.state === "expired" ? "red" : cs.daysLeft != null && cs.daysLeft <= 180 ? "amb" : "grn"} note={cs.end ? `đến ${fmtDate(cs.end)}` : undefined} />
         <Kpi label="Tiền cọc" value={cur ? vnd(cur.deposit_amount) : "—"} note={cov == null ? undefined : `${num(cov, 1)} tháng so với phải thu tối thiểu${cur?.svc_amount == null ? " (chưa có phí dịch vụ)" : ""}`} />
-        <Kpi label="Phải thu tối thiểu / tháng" value={cur ? vnd(minBill(cur)) : "—"} note={cur?.period_days ? `mỗi kỳ ${cur.period_days} ngày · chưa VAT` : "chưa VAT"} />
+        <Kpi label="Phải thu tối thiểu / tháng" value={cur ? vnd(minBillGross(cur).total) : "—"} note={cur?.period_days ? `mỗi kỳ ${cur.period_days} ngày · gồm VAT 10%` : "gồm VAT 10%"} />
         <Kpi label="Nợ quá hạn" value={vnd(ds.overdue)} cls={ds.overdue ? "red" : "grn"}
           note={ds.overdue ? `lâu nhất ${ds.maxOverdue} ngày${int > 0 ? ` · lãi chậm trả ${vnd(int)}` : ""}` : "không có"} />
       </div>
@@ -107,31 +108,31 @@ export default function TenantDetail() {
 
       {cur && !t.liquidated && (
         <Card>
-          <div className="hd"><p className="h">Tính thử phải thu theo doanh thu</p><span className="sub">chưa VAT · công thức hiện bên dưới</span></div>
+          <div className="hd"><p className="h">Tính thử phải thu theo doanh thu</p><span className="sub">kết quả gồm VAT 10% · doanh thu nhập vào là chưa VAT · công thức hiện bên dưới</span></div>
           <div className="row" style={{ marginTop: 10 }}>
             <div style={{ flex: "1 1 160px" }}><label className="lb" htmlFor="pp">Kỳ (YYYY-MM)</label><input id="pp" className="in" value={period} onChange={(e) => { setPeriod(e.target.value); setRevIn(""); }} /></div>
             <div style={{ flex: "2 1 240px" }}><label className="lb" htmlFor="pr">Doanh thu chưa VAT (đồng)</label>
               <input id="pr" className="in" inputMode="numeric" value={revIn} placeholder={stored != null ? `đã có: ${vnd(stored)}` : "nhập doanh thu"} onChange={(e) => setRevIn(e.target.value)} /></div>
           </div>
-          {exp && periodTerm && (
+          {exp && gx && periodTerm && (
             <div style={{ marginTop: 14 }}>
-              <div className="tr first"><span style={{ flex: "1 1 200px" }}>Tiền thuê</span><b>{vnd(exp.rent)} đ</b>
-                <span className="sub">
+              <div className="tr first"><span style={{ flex: "1 1 200px" }}>Tiền thuê</span><b>{vnd(gx.rent)} đ</b>
+                <span className="sub">(chưa VAT: 
                   {periodTerm.price_structure === "pct" ? `${num(exp.rate, 2)}% × ${vnd(revenue)}` :
                     exp.status === "waived" ? `MGF miễn, lấy ${num(exp.rate, 2)}% × ${vnd(revenue)} = ${vnd(exp.share)}` :
                       periodTerm.price_structure === "fixed" ? `cố định ${vnd(mgfMonthly(periodTerm))}` :
                         `max(MGF ${vnd(mgfMonthly(periodTerm))}; ${num(exp.rate, 2)}% × ${vnd(revenue)} = ${vnd(exp.share)})`}
-                  {mgfStatus(periodTerm, period) === "partial" ? " · tháng miễn một phần, kiểm tra thủ công" : ""}
+                  {") "}{mgfStatus(periodTerm, period) === "partial" ? " · tháng miễn một phần, kiểm tra thủ công" : ""}
                 </span></div>
               {periodTerm.growth_tiers && !periodTerm.tiers?.[period] && (
                 exp.needsPrev
                   ? <div className="notice" style={{ marginTop: 8 }}>Điều khoản này tính tỷ lệ theo tăng trưởng so với cùng tháng năm trước, nhưng chưa có doanh thu {prevYearPeriod(period)}. Đang tạm lấy {periodTerm.pct}%. Nạp doanh thu kỳ đó ở Nhập liệu.</div>
                   : <div className="sub" style={{ marginTop: 6 }}>Tăng trưởng = ({vnd(revenue)} − {vnd(prevRev)}) ÷ {vnd(prevRev)} = {num(exp.growth ?? 0, 2)}% → tỷ lệ {num(exp.rate, 0)}%</div>
               )}
-              <div className="tr"><span style={{ flex: "1 1 200px" }}>Phí dịch vụ</span><b>{exp.svcUnknown ? "chưa có đơn giá" : vnd(exp.service) + " đ"}</b></div>
-              {exp.staff > 0 && <div className="tr"><span style={{ flex: "1 1 200px" }}>Phí nhân sự</span><b>{vnd(exp.staff)} đ</b></div>}
-              {exp.storage > 0 && <div className="tr"><span style={{ flex: "1 1 200px" }}>Thuê kho</span><b>{vnd(exp.storage)} đ</b></div>}
-              <div className="tr"><span style={{ flex: "1 1 200px", fontWeight: 700 }}>Tổng chưa VAT</span><b className="big" style={{ fontSize: 22 }}>{vnd(exp.total)} đ</b>{exp.svcUnknown && <span className="amb">chưa gồm phí dịch vụ</span>}</div>
+              <div className="tr"><span style={{ flex: "1 1 200px" }}>Phí dịch vụ</span><b>{exp.svcUnknown ? "chưa có đơn giá" : vnd(gx.service) + " đ"}</b></div>
+              {exp.staff > 0 && <div className="tr"><span style={{ flex: "1 1 200px" }}>Phí nhân sự</span><b>{vnd(gx.staff)} đ</b></div>}
+              {exp.storage > 0 && <div className="tr"><span style={{ flex: "1 1 200px" }}>Thuê kho</span><b>{vnd(gx.storage)} đ</b></div>}
+              <div className="tr"><span style={{ flex: "1 1 200px", fontWeight: 700 }}>Tổng gồm VAT</span><b className="big" style={{ fontSize: 22 }}>{vnd(gx.total)} đ</b>{exp.svcUnknown && <span className="amb">chưa gồm phí dịch vụ</span>}</div>
               <div className="sub">Điều khoản dùng: {periodTerm.label} ({fmtDate(periodTerm.effective_from)} → {fmtDate(periodTerm.effective_to)}). Điện, nước tính riêng theo công tơ.</div>
             </div>
           )}

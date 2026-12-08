@@ -47,6 +47,17 @@ export function minBillGross(t: Term): { rent: number; svc: number | null; other
   return { rent, svc, other, total: rent + (svc ?? 0) + other };
 }
 
+/** Số ngày còn lại để coi là "sắp hết hạn" (khớp ngưỡng 180 ngày ở trang Hôm nay). */
+export const SOON_DAYS = 180;
+export type TenantBucket = "liquidated" | "expired" | "soon" | "active" | "none";
+/** Phân loại gian hàng để lọc: đã thanh lý, quá hạn, sắp hết hạn, còn hạn, chưa có điều khoản. */
+export function tenantBucket(tenant: Tenant, cs: ContractStatus): TenantBucket {
+  if (tenant.liquidated) return "liquidated";
+  if (cs.state === "expired") return "expired";
+  if (cs.state === "none" || cs.daysLeft == null) return "none";
+  return cs.daysLeft <= SOON_DAYS ? "soon" : "active";
+}
+
 export const coverMonths = (t: Term): number | null => {
   const m = minBill(t);
   return m > 0 ? t.deposit_amount / m : null;
@@ -135,6 +146,12 @@ export function expectedFee(t: Term, period: string, revenue: number, prevRevenu
     growth: usesGrowth ? growthPct(revenue, prevRevenue) : null,
     needsPrev: usesGrowth && !(prevRevenue != null && prevRevenue > 0),
   };
+}
+
+/** Kết quả tính thử đã gồm VAT 10%, VAT tính riêng từng khoản rồi cộng. */
+export function expectedGross(e: Expected): { rent: number; service: number; staff: number; storage: number; total: number } {
+  const rent = withVat(e.rent), service = withVat(e.service), staff = withVat(e.staff), storage = withVat(e.storage);
+  return { rent, service, staff, storage, total: rent + service + staff + storage };
 }
 
 // ---------------------------------------------------------------- công nợ
@@ -285,14 +302,14 @@ export function buildAlerts(data: Data, today: Date): Alert[] {
     if (wt?.mgf_waive_to) {
       const resume = addDays(toDate(wt.mgf_waive_to), 1);
       out.push({ sev: "amber", what: `Kiểm bảng tính phí khi MGF tính lại: ${tn.name}`, who: tn.name,
-        why: `Hết miễn MGF ${fmtDate(wt.mgf_waive_to)}, tiền thuê tối thiểu ${tr(mgfMonthly(wt))} từ ${fmtDate(iso(resume))}` + (wt.svc_amount == null ? ". Chưa rõ phí dịch vụ" : ""),
+        why: `Hết miễn MGF ${fmtDate(wt.mgf_waive_to)}, tiền thuê tối thiểu ${tr(withVat(mgfMonthly(wt)))} (gồm VAT) từ ${fmtDate(iso(resume))}` + (wt.svc_amount == null ? ". Chưa rõ phí dịch vụ" : ""),
         when: `${fmtDate(iso(resume))} (còn ${daysBetween(resume, today)} ngày)`, tag: "Phí", tenantId: tn.id });
     }
 
     const cov = coverMonths(cur);
     if (cov != null && cov < 1.5) {
       out.push({ sev: "amber", what: `Soát cọc thấp: ${tn.name}`, who: tn.name,
-        why: `Cọc ${tr(cur.deposit_amount)} chỉ phủ ${String(Math.round(cov * 100) / 100).replace(".", ",")} tháng phải thu tối thiểu (${tr(minBill(cur))})`, when: "khi gia hạn", tag: "Cọc", tenantId: tn.id });
+        why: `Cọc ${tr(cur.deposit_amount)} chỉ phủ ${String(Math.round(cov * 100) / 100).replace(".", ",")} tháng phải thu tối thiểu chưa VAT (${tr(minBill(cur))})`, when: "khi gia hạn", tag: "Cọc", tenantId: tn.id });
     }
 
     const mine = lines.filter((l) => l.tenant_id === tn.id);
