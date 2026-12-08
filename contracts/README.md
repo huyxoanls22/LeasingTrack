@@ -20,7 +20,9 @@ Nguồn: `Scan_contract_full.zip` (12 file, đợt scan 08/12/2026). Tất cả 
 | `sea-table/Sea-Table_PL5_Capybara-Island.pdf` | Phụ lục 5, thêm điểm "Capybara Island" | 5 |
 | `la-milana/La-Milana_PL2.pdf` | Phụ lục 2 | 4 |
 | `la-milana/La-Milana_PL4_2026.pdf` | Phụ lục 4, thêm điểm bán ở sảnh, năm 2026 | 4 |
+| `la-milana/La-Milana_PL6.pdf` | Phụ lục 6, gia hạn 01/10/2026–30/09/2027 | 3 |
 | `la-milana/La-Milana_BB-ban-giao_2024-07-09.pdf` | Biên bản bàn giao (ngày bắt đầu 09/07/2024) | 1 |
+| `come-up/Come-Up_Hop-dong_2026-12-01.pdf` | Hợp đồng Come Up (DiOCEAN) số LA/20261201/LWVN-COMEUP, 01/12/2026–30/11/2029. Bản scan 41 trang, chân trang đánh số /46: thiếu trang 42–46 | 41 |
 | `my-kingdom/My-Kingdom_Giay-uy-quyen_0106-UQ-2022.pdf` | Giấy ủy quyền (bản sao) số 0106/UQ/2022 ngày 01/06/2022 | 2 |
 | `lotty-house/Lotty-House_HD_signed.pdf` | Hợp đồng Lotty House – Daldal Candy (K.Food), bản có chữ ký và con dấu | 20 |
 
