@@ -14,10 +14,17 @@ export default function Debt() {
     const total = summarizeDebt(lines);
     const names = new Map(data.tenants.map((t) => [t.id, t.name]));
     const who: string[][] = BUCKETS.map(() => []);
+    const whoNotDue: string[] = [];
     for (const l of lines) {
       const b = bucketIndex(l.overdue);
-      if (b >= 0) { const n = names.get(l.tenant_id) ?? "?"; if (!who[b].includes(n)) who[b].push(n); }
+      const n = names.get(l.tenant_id) ?? "?";
+      if (b >= 0) { if (!who[b].includes(n)) who[b].push(n); }
+      else if (!whoNotDue.includes(n)) whoNotDue.push(n);
     }
+    const invNo = new Map(data.invoices.map((i) => [i.id, i.invoice_no]));
+    const open = lines
+      .map((l) => ({ ...l, shop: names.get(l.tenant_id) ?? "?", no: l.kind === "invoice" ? (invNo.get(l.refId) ?? "").replace(/^.*\//, "") : "" }))
+      .sort((a, b) => a.due_on.localeCompare(b.due_on) || a.shop.localeCompare(b.shop, "vi"));
     const per = data.tenants.map((t) => {
       const ts = termsOf(data.terms, t.id);
       const cur = activeOrLatest(ts, today);
@@ -26,11 +33,11 @@ export default function Debt() {
       const int = lateInterest(mine, cur);
       return { t, cur, ds, int, mine };
     });
-    return { lines, total, who, per };
+    return { lines, total, who, whoNotDue, open, per };
   }, [data, today]);
 
   const hasLedger = data.invoices.length > 0 || data.penalties.length > 0;
-  const maxB = Math.max(1, ...v.total.buckets);
+  const maxB = Math.max(1, v.total.notDue, ...v.total.buckets);
   const live = v.per.filter((p) => !p.t.liquidated && p.cur);
   // Chỉ hiện khối hoàn cọc khi gian hàng đã thanh lý còn nợ hoặc phạt chưa thu; đã cấn trừ xong thì không hiện.
   const liq = v.per.filter((p) => p.t.liquidated && p.ds.total > 0);
@@ -43,6 +50,14 @@ export default function Debt() {
         <div className="hd"><p className="h">Tuổi nợ</p><span className="big" style={{ fontSize: 26, marginLeft: "auto" }}>{hasLedger ? <span className={v.total.overdue ? "red" : "grn"}>{tr(v.total.overdue)}</span> : <span className="gry">chưa có số liệu</span>}</span></div>
         <div className="sub">tính từ ngày hết hạn thanh toán{v.total.notDue > 0 ? ` · chưa đến hạn ${tr(v.total.notDue)}` : ""}</div>
         {!hasLedger && <div style={{ marginTop: 10 }}><Link to="/nhap-lieu" style={{ fontWeight: 600 }}>Đi tới Nhập liệu →</Link></div>}
+        {hasLedger && (
+          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderTop: "1px solid #EDF1F4" }}>
+            <div style={{ width: 96, flex: "none" }} className="sub">chưa đến hạn</div>
+            <div className="bar" style={{ flex: "1 1 auto", minWidth: 0 }}><i style={{ width: `${(v.total.notDue / maxB) * 100}%`, background: "#2E90FA" }} /></div>
+            <div style={{ width: 120, flex: "none", textAlign: "right", fontWeight: 600 }}>{v.total.notDue ? tr(v.total.notDue) : "0"}</div>
+            <div style={{ width: 220, flex: "none" }} className="sub">{v.whoNotDue.join(", ") || "—"}</div>
+          </div>
+        )}
         {hasLedger && BUCKETS.map((b, i) => (
           <div key={b.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderTop: "1px solid #EDF1F4" }}>
             <div style={{ width: 96, flex: "none" }} className="sub">{b.label}</div>
@@ -52,6 +67,31 @@ export default function Debt() {
           </div>
         ))}
       </Card>
+
+      {hasLedger && (
+        <Card>
+          <div className="hd"><p className="h">Hóa đơn còn phải thu</p><span className="sub">{v.open.length} khoản · tổng {vnd(v.total.total)} đ · xếp theo hạn thanh toán</span></div>
+          {v.open.length === 0 ? <div className="sub" style={{ marginTop: 8 }}>Không còn khoản nào chưa thu.</div> : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="t">
+                <thead><tr><th>Gian hàng</th><th>Số hóa đơn</th><th>Nội dung</th><th>Hạn thanh toán</th><th className="r">Còn phải thu</th><th className="r">Tình trạng</th></tr></thead>
+                <tbody>
+                  {v.open.map((l) => (
+                    <tr key={l.kind + l.refId}>
+                      <td><Link to={`/gian-hang/${l.tenant_id}`}>{l.shop}</Link></td>
+                      <td>{l.no || "—"}</td>
+                      <td>{l.label}</td>
+                      <td>{fmtDate(l.due_on)}</td>
+                      <td className="r">{vnd(l.open)}</td>
+                      <td className={"r " + (l.overdue > 0 ? "red" : "")}>{l.overdue > 0 ? `quá hạn ${l.overdue} ngày` : l.overdue === 0 ? "đến hạn hôm nay" : `còn ${-l.overdue} ngày`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {hasLedger && (
         <Card>
