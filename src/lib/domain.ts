@@ -33,17 +33,18 @@ export const svcMonthly = (t: Term): number | null =>
   t.svc_amount == null ? null : t.svc_unit === "fixed" ? t.svc_amount : t.svc_amount * t.area;
 /** Phải thu tối thiểu mỗi tháng (hoặc mỗi kỳ), chưa gồm VAT, khi MGF đã áp dụng */
 export const minBill = (t: Term): number => mgfMonthly(t) + (svcMonthly(t) ?? 0) + t.staff_fee + t.storage_fee;
-/** VAT cho thuê và dịch vụ: 10%. Làm tròn đến đồng, như hóa đơn. */
+/** VAT theo hóa đơn đã xuất: tiền thuê và thuê kho 10%, phí dịch vụ và phí tư vấn 8%. Làm tròn đến đồng, như hóa đơn. */
 export const VAT_RATE = 0.1;
-export const vatOf = (net: number): number => Math.round(net * VAT_RATE);
+export const VAT_RATE_SERVICE = 0.08;
+export const vatOf = (net: number, rate: number = VAT_RATE): number => Math.round(net * rate);
 
-const withVat = (net: number): number => net + vatOf(net);
-/** Phải thu tối thiểu mỗi tháng, đã gồm VAT 10%. VAT tính riêng từng khoản rồi cộng, để các cột cộng ra đúng tổng. */
+const withVat = (net: number, rate: number = VAT_RATE): number => net + vatOf(net, rate);
+/** Phải thu tối thiểu mỗi tháng, đã gồm VAT (thuê và kho 10%, dịch vụ và tư vấn 8%). VAT tính riêng từng khoản rồi cộng, để các cột cộng ra đúng tổng. */
 export function minBillGross(t: Term): { rent: number; svc: number | null; other: number; total: number } {
   const s = svcMonthly(t);
   const rent = withVat(mgfMonthly(t));
-  const svc = s == null ? null : withVat(s);
-  const other = withVat(t.staff_fee + t.storage_fee);
+  const svc = s == null ? null : withVat(s, VAT_RATE_SERVICE);
+  const other = withVat(t.staff_fee, VAT_RATE_SERVICE) + withVat(t.storage_fee);
   return { rent, svc, other, total: rent + (svc ?? 0) + other };
 }
 
@@ -148,9 +149,9 @@ export function expectedFee(t: Term, period: string, revenue: number, prevRevenu
   };
 }
 
-/** Kết quả tính thử đã gồm VAT 10%, VAT tính riêng từng khoản rồi cộng. */
+/** Kết quả tính thử đã gồm VAT (thuê và kho 10%, dịch vụ và tư vấn 8%), VAT tính riêng từng khoản rồi cộng. */
 export function expectedGross(e: Expected): { rent: number; service: number; staff: number; storage: number; total: number } {
-  const rent = withVat(e.rent), service = withVat(e.service), staff = withVat(e.staff), storage = withVat(e.storage);
+  const rent = withVat(e.rent), service = withVat(e.service, VAT_RATE_SERVICE), staff = withVat(e.staff, VAT_RATE_SERVICE), storage = withVat(e.storage);
   return { rent, service, staff, storage, total: rent + service + staff + storage };
 }
 

@@ -80,7 +80,7 @@ export default function Debt() {
       )}
 
       <Card>
-        <div className="hd"><p className="h">Phải thu tối thiểu mỗi tháng theo hợp đồng</p><span className="sub">đồng, đã gồm VAT 10% · khi MGF đã áp dụng · để đối chiếu với sổ</span></div>
+        <div className="hd"><p className="h">Phải thu tối thiểu mỗi tháng theo hợp đồng</p><span className="sub">đồng, đã gồm VAT (thuê 10%, dịch vụ và tư vấn 8%) · khi MGF đã áp dụng · để đối chiếu với sổ</span></div>
         <div style={{ overflowX: "auto" }}><table className="t">
           <thead><tr><th>Gian hàng</th><th className="r">Tiền thuê tối thiểu</th><th className="r">Phí dịch vụ</th><th className="r">Khác</th><th className="r">Tổng</th><th>Ghi chú</th></tr></thead>
           <tbody>

@@ -189,23 +189,23 @@ describe("VAT phải thu tối thiểu (Nagomiya)", () => {
   });
 });
 
-describe("minBillGross: mọi khoản đã gồm VAT 10%", () => {
-  it("Nagomiya: thuê 17.182.176, dịch vụ 3.006.881, tổng 20.189.057", async () => {
+describe("minBillGross: thuê 10%, dịch vụ và tư vấn 8% (theo hóa đơn đã xuất)", () => {
+  it("Nagomiya: thuê 17.182.176, dịch vụ 2.952.210 (VAT 8%, khớp HĐ 1180), tổng 20.134.386", async () => {
     const { minBillGross } = await import("./domain");
     const t = { mgf_amount: 1017600, mgf_unit: "per_m2", area: 15.35, svc_amount: 178080, svc_unit: "per_m2", staff_fee: 0, storage_fee: 0 } as never;
     const g = minBillGross(t);
     expect(g.rent).toBe(17182176);
-    expect(g.svc).toBe(3006881);
+    expect(g.svc).toBe(2952210);
     expect(g.other).toBe(0);
-    expect(g.total).toBe(20189057);
+    expect(g.total).toBe(20134386);
   });
-  it("Camera On: khoản khác 4.500.000 thành 4.950.000, thiếu phí dịch vụ thì svc = null", async () => {
+  it("Camera On: phí tư vấn 4.500.000 thành 4.860.000 (VAT 8%, khớp HĐ 1183), thiếu phí dịch vụ thì svc = null", async () => {
     const { minBillGross } = await import("./domain");
     const t = { mgf_amount: 14000000, mgf_unit: "fixed", area: 13.25, svc_amount: null, svc_unit: "per_m2", staff_fee: 4500000, storage_fee: 0 } as never;
     const g = minBillGross(t);
     expect(g.svc).toBeNull();
-    expect(g.other).toBe(4950000);
-    expect(g.total).toBe(15400000 + 4950000);
+    expect(g.other).toBe(4860000);
+    expect(g.total).toBe(15400000 + 4860000);
   });
 });
 
@@ -228,12 +228,12 @@ describe("tenantBucket: lọc gian hàng", () => {
 });
 
 describe("expectedGross: tính thử gồm VAT", () => {
-  it("Nagomiya: thuê 17.182.176 + dịch vụ 3.006.881 = 20.189.057", async () => {
+  it("Nagomiya: thuê 17.182.176 + dịch vụ 2.952.210 = 20.134.386", async () => {
     const { expectedFee, expectedGross } = await import("./domain");
     const t = { price_structure: "max", mgf_amount: 1017600, mgf_unit: "per_m2", area: 15.35, pct: 22, svc_amount: 178080, svc_unit: "per_m2", svc_pct: 0, staff_fee: 0, storage_fee: 0, mgf_waive_to: null, tiers: null, growth_tiers: null } as never;
     const g = expectedGross(expectedFee(t, "2026-12", 10_000_000, null));
     expect(g.rent).toBe(17182176);
-    expect(g.service).toBe(3006881);
-    expect(g.total).toBe(20189057);
+    expect(g.service).toBe(2952210);
+    expect(g.total).toBe(20134386);
   });
 });

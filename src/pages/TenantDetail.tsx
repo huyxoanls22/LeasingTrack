@@ -74,7 +74,7 @@ export default function TenantDetail() {
         <Kpi label="Hợp đồng" value={t.liquidated ? "Đã thanh lý" : cs.state === "expired" ? `Hết ${-(cs.daysLeft ?? 0)} ngày` : cs.state === "none" ? "Chưa có" : `Còn ${cs.daysLeft} ngày`}
           cls={cs.state === "expired" ? "red" : cs.daysLeft != null && cs.daysLeft <= 180 ? "amb" : "grn"} note={cs.end ? `đến ${fmtDate(cs.end)}` : undefined} />
         <Kpi label="Tiền cọc" value={cur ? vnd(cur.deposit_amount) : "—"} note={cov == null ? undefined : `${num(cov, 1)} tháng so với phải thu tối thiểu${cur?.svc_amount == null ? " (chưa có phí dịch vụ)" : ""}`} />
-        <Kpi label="Phải thu tối thiểu / tháng" value={cur ? vnd(minBillGross(cur).total) : "—"} note={cur?.period_days ? `mỗi kỳ ${cur.period_days} ngày · gồm VAT 10%` : "gồm VAT 10%"} />
+        <Kpi label="Phải thu tối thiểu / tháng" value={cur ? vnd(minBillGross(cur).total) : "—"} note={cur?.period_days ? `mỗi kỳ ${cur.period_days} ngày · gồm VAT` : "gồm VAT"} />
         <Kpi label="Nợ quá hạn" value={vnd(ds.overdue)} cls={ds.overdue ? "red" : "grn"}
           note={ds.overdue ? `lâu nhất ${ds.maxOverdue} ngày${int > 0 ? ` · lãi chậm trả ${vnd(int)}` : ""}` : "không có"} />
       </div>
@@ -125,7 +125,7 @@ export default function TenantDetail() {
 
       {cur && !t.liquidated && (
         <Card>
-          <div className="hd"><p className="h">Tính thử phải thu theo doanh thu</p><span className="sub">kết quả gồm VAT 10% · doanh thu nhập vào là chưa VAT · công thức hiện bên dưới</span></div>
+          <div className="hd"><p className="h">Tính thử phải thu theo doanh thu</p><span className="sub">kết quả gồm VAT (thuê 10%, dịch vụ 8%) · doanh thu nhập vào là chưa VAT · công thức hiện bên dưới</span></div>
           <div className="row" style={{ marginTop: 10 }}>
             <div style={{ flex: "1 1 160px" }}><label className="lb" htmlFor="pp">Kỳ (YYYY-MM)</label><input id="pp" className="in" value={period} onChange={(e) => { setPeriod(e.target.value); setRevIn(""); }} /></div>
             <div style={{ flex: "2 1 240px" }}><label className="lb" htmlFor="pr">Doanh thu chưa VAT (đồng)</label>
