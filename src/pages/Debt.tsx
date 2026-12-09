@@ -32,7 +32,8 @@ export default function Debt() {
   const hasLedger = data.invoices.length > 0 || data.penalties.length > 0;
   const maxB = Math.max(1, ...v.total.buckets);
   const live = v.per.filter((p) => !p.t.liquidated && p.cur);
-  const liq = v.per.filter((p) => p.t.liquidated);
+  // Chỉ hiện khối hoàn cọc khi gian hàng đã thanh lý còn nợ hoặc phạt chưa thu; đã cấn trừ xong thì không hiện.
+  const liq = v.per.filter((p) => p.t.liquidated && p.ds.total > 0);
 
   return (
     <main>
