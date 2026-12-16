@@ -237,3 +237,58 @@ describe("expectedGross: tính thử gồm VAT", () => {
     expect(g.total).toBe(20134386);
   });
 });
+
+describe("sổ công nợ: đánh dấu đã thanh toán và sửa hóa đơn", () => {
+  const today = new Date(Date.UTC(2026, 11, 16));
+  const inv = (id: string, tenant: string, amount: number, paid: number, due: string, no = id) => ({
+    id, tenant_id: tenant, invoice_no: "1C26TLW/" + no, period: "2026-11", fee_type: "rent" as const, direction: "thu" as const,
+    amount, issued_on: "2026-11-30", due_on: due, paid_amount: paid, paid_on: paid ? "2026-12-10" : null, note: null,
+  });
+  it("đánh dấu thanh toán đủ thì tổng công nợ giảm đúng bằng số còn lại của hóa đơn", async () => {
+    const { debtLines, summarizeDebt } = await import("./domain");
+    const { settleInvoicePatch } = await import("./ledgerEdit");
+    const invs = [inv("a", "t1", 90_639_885, 0, "2026-12-15"), inv("b", "t1", 27_675_764, 0, "2026-12-15"), inv("c", "t2", 5_000_000, 0, "2026-12-30")];
+    const before = summarizeDebt(debtLines(invs, [], today));
+    expect(before.total).toBe(90_639_885 + 27_675_764 + 5_000_000);
+    expect(before.overdue).toBe(90_639_885 + 27_675_764);
+    invs[0] = { ...invs[0], ...settleInvoicePatch(invs[0], "2026-12-16") };
+    const after = summarizeDebt(debtLines(invs, [], today));
+    expect(after.total).toBe(27_675_764 + 5_000_000);
+    expect(before.total - after.total).toBe(90_639_885);
+  });
+  it("tổng công nợ luôn bằng tổng (số tiền − đã thu) của các hóa đơn, kể cả thu một phần", async () => {
+    const { debtLines, summarizeDebt } = await import("./domain");
+    const invs = [inv("a", "t1", 1_000_000, 400_000, "2026-12-01"), inv("b", "t2", 2_500_000, 2_500_000, "2026-12-01"), inv("c", "t2", 700_000, 0, "2027-01-15")];
+    expect(summarizeDebt(debtLines(invs, [], today)).total).toBe(600_000 + 0 + 700_000);
+  });
+  it("phạt: đánh dấu paid thì bị loại khỏi công nợ", async () => {
+    const { debtLines, summarizeDebt } = await import("./domain");
+    const { settlePenaltyPatch, ledgerRows } = await import("./ledgerEdit");
+    const p = { id: "p1", tenant_id: "t1", occurred_at: "2026-11-20T10:00:00Z", violation_code: "x", description: null, level: 1, amount: 500_000, due_on: null, paid: false, paid_on: null };
+    expect(summarizeDebt(debtLines([], [p], today)).total).toBe(500_000);
+    const paid = { ...p, ...settlePenaltyPatch("2026-12-16") };
+    expect(summarizeDebt(debtLines([], [paid], today)).total).toBe(0);
+    expect(ledgerRows([], [paid], today)[0].open).toBe(0);
+  });
+  it("ledgerRows giữ cả dòng đã thu để hoàn tác, open khớp debtLines", async () => {
+    const { debtLines } = await import("./domain");
+    const { ledgerRows } = await import("./ledgerEdit");
+    const invs = [inv("a", "t1", 1000, 1000, "2026-12-01"), inv("b", "t1", 2000, 500, "2026-12-20")];
+    const rows = ledgerRows(invs, [], today);
+    expect(rows.length).toBe(2);
+    expect(rows.filter((r) => r.open > 0).map((r) => r.open)).toEqual(debtLines(invs, [], today).map((l) => l.open));
+  });
+  it("validateInvoiceForm: bắt lỗi và đổi sang số", async () => {
+    const { validateInvoiceForm, invoiceToForm } = await import("./ledgerEdit");
+    const base = invoiceToForm(inv("a", "t1", 1_000_000, 0, "2026-12-15"));
+    expect("error" in validateInvoiceForm({ ...base, amount: "0" })).toBe(true);
+    expect("error" in validateInvoiceForm({ ...base, period: "11/2026" })).toBe(true);
+    expect("error" in validateInvoiceForm({ ...base, paid_amount: "2.000.000", paid_on: "2026-12-16" })).toBe(true);
+    expect("error" in validateInvoiceForm({ ...base, paid_amount: "500.000", paid_on: "" })).toBe(true);
+    const ok = validateInvoiceForm({ ...base, amount: "1.100.000", paid_amount: "1.100.000", paid_on: "2026-12-16" });
+    expect("patch" in ok && ok.patch.amount).toBe(1_100_000);
+    expect("patch" in ok && ok.patch.paid_amount).toBe(1_100_000);
+    const unpaid = validateInvoiceForm({ ...base, paid_amount: "", paid_on: "2026-12-16" });
+    expect("patch" in unpaid && unpaid.patch.paid_on).toBeNull();
+  });
+});

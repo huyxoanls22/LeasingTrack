@@ -1,14 +1,28 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useData } from "../lib/store";
 import {
   activeOrLatest, BUCKETS, bucketIndex, debtLines, lateInterest, summarizeDebt, termsOf, minBillGross,
 } from "../lib/domain";
-import { fmtDate, tr, vnd } from "../lib/format";
+import { fmtDate, parseNum, tr, vnd } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import {
+  FEE_TYPES, invoiceToForm, ledgerRows, settleInvoicePatch, settlePenaltyPatch, unsettleInvoicePatch, unsettlePenaltyPatch, validateInvoiceForm,
+  type InvoiceForm, type LedgerRow,
+} from "../lib/ledgerEdit";
+import { feeLabel, iso } from "../lib/domain";
 import { Card } from "../components/ui";
 
+interface PenForm { amount: string; due_on: string; paid: boolean; paid_on: string }
+
 export default function Debt() {
-  const { data, today } = useData();
+  const { data, today, reload } = useData();
+  const [showPaid, setShowPaid] = useState(false);
+  const [editKey, setEditKey] = useState<string | null>(null);
+  const [form, setForm] = useState<InvoiceForm | null>(null);
+  const [pform, setPform] = useState<PenForm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const v = useMemo(() => {
     const lines = debtLines(data.invoices, data.penalties, today);
     const total = summarizeDebt(lines);
@@ -21,10 +35,7 @@ export default function Debt() {
       if (b >= 0) { if (!who[b].includes(n)) who[b].push(n); }
       else if (!whoNotDue.includes(n)) whoNotDue.push(n);
     }
-    const invNo = new Map(data.invoices.map((i) => [i.id, i.invoice_no]));
-    const open = lines
-      .map((l) => ({ ...l, shop: names.get(l.tenant_id) ?? "?", no: l.kind === "invoice" ? (invNo.get(l.refId) ?? "").replace(/^.*\//, "") : "" }))
-      .sort((a, b) => a.due_on.localeCompare(b.due_on) || a.shop.localeCompare(b.shop, "vi"));
+    const rows = ledgerRows(data.invoices, data.penalties, today).map((r) => ({ ...r, shop: names.get(r.tenant_id) ?? "?" }));
     const per = data.tenants.map((t) => {
       const ts = termsOf(data.terms, t.id);
       const cur = activeOrLatest(ts, today);
@@ -33,7 +44,7 @@ export default function Debt() {
       const int = lateInterest(mine, cur);
       return { t, cur, ds, int, mine };
     });
-    return { lines, total, who, whoNotDue, open, per };
+    return { lines, total, who, whoNotDue, rows, per };
   }, [data, today]);
 
   const hasLedger = data.invoices.length > 0 || data.penalties.length > 0;
@@ -41,6 +52,75 @@ export default function Debt() {
   const live = v.per.filter((p) => !p.t.liquidated && p.cur);
   // Chỉ hiện khối hoàn cọc khi gian hàng đã thanh lý còn nợ hoặc phạt chưa thu; đã cấn trừ xong thì không hiện.
   const liq = v.per.filter((p) => p.t.liquidated && p.ds.total > 0);
+
+  const openCount = v.rows.filter((r) => r.open > 0).length;
+  const shownRows = showPaid ? v.rows : v.rows.filter((r) => r.open > 0);
+  const todayIso = iso(today);
+
+  const run = async (job: () => PromiseLike<{ error: { message: string } | null }>, okText: string): Promise<boolean> => {
+    setBusy(true); setMsg(null);
+    const { error } = await job();
+    setBusy(false);
+    if (error) { setMsg({ ok: false, text: error.message }); return false; }
+    await reload();
+    setMsg({ ok: true, text: okText });
+    return true;
+  };
+  const rowTable = (r: LedgerRow) => (r.kind === "invoice" ? "invoices" : "penalties");
+  const settle = (r: LedgerRow, shop: string) =>
+    run(async () => {
+      const q = supabase.from(rowTable(r)).update(r.kind === "invoice" ? settleInvoicePatch({ amount: r.amount }, todayIso) : settlePenaltyPatch(todayIso)).eq("id", r.id).select("id");
+      const { data: d, error } = await q;
+      return error ? { error } : d && d.length ? { error: null } : { error: { message: "Không cập nhật được (không có quyền hoặc dòng không còn)." } };
+    }, `Đã đánh dấu thanh toán: ${shop}, ${r.label}${r.no ? " (HĐ " + r.no + ")" : ""}, ${vnd(r.amount)} đ.`);
+  const unsettle = (r: LedgerRow, shop: string) =>
+    run(async () => {
+      const { data: d, error } = await supabase.from(rowTable(r)).update(r.kind === "invoice" ? unsettleInvoicePatch() : unsettlePenaltyPatch()).eq("id", r.id).select("id");
+      return error ? { error } : d && d.length ? { error: null } : { error: { message: "Không cập nhật được." } };
+    }, `Đã bỏ đánh dấu thanh toán: ${shop}, ${r.label}. Khoản này quay lại công nợ.`);
+  const settleTenant = async (tenantId: string, name: string) => {
+    const mine = v.rows.filter((r) => r.tenant_id === tenantId && r.open > 0);
+    if (!mine.length) return;
+    const sum = mine.reduce((a, r) => a + r.open, 0);
+    if (!window.confirm(`Đánh dấu ${name} ĐÃ THANH TOÁN ĐỦ ${mine.length} khoản, tổng ${vnd(sum)} đ, ngày thu ${fmtDate(todayIso)}?\n\nCông nợ tổng sẽ giảm đúng ${vnd(sum)} đ. Bỏ đánh dấu được ở từng dòng (bật "Hiện cả khoản đã thu").`)) return;
+    await run(async () => {
+      const res = await Promise.all(mine.map((r) => supabase.from(rowTable(r)).update(r.kind === "invoice" ? settleInvoicePatch({ amount: r.amount }, todayIso) : settlePenaltyPatch(todayIso)).eq("id", r.id).select("id")));
+      const bad = res.find((x) => x.error || !x.data || x.data.length === 0);
+      return bad ? { error: { message: bad.error?.message ?? "Một số khoản không cập nhật được (không có quyền hoặc dòng không còn). Tải lại trang để xem tình trạng." } } : { error: null };
+    }, `Đã đánh dấu ${name} thanh toán đủ ${mine.length} khoản, ${vnd(sum)} đ.`);
+  };
+  const startEdit = (r: LedgerRow) => {
+    setMsg(null); setEditKey(r.key);
+    if (r.kind === "invoice") {
+      const inv = data.invoices.find((i) => i.id === r.id);
+      if (inv) { setForm(invoiceToForm(inv)); setPform(null); }
+    } else {
+      const pen = data.penalties.find((x) => x.id === r.id);
+      if (pen) { setPform({ amount: String(pen.amount), due_on: r.due_on, paid: pen.paid, paid_on: pen.paid_on ?? "" }); setForm(null); }
+    }
+  };
+  const cancelEdit = () => { setEditKey(null); setForm(null); setPform(null); };
+  const saveEdit = async (r: LedgerRow) => {
+    if (r.kind === "invoice" && form) {
+      const res = validateInvoiceForm(form);
+      if ("error" in res) return setMsg({ ok: false, text: res.error });
+      const ok = await run(async () => {
+        const { data: d, error } = await supabase.from("invoices").update(res.patch).eq("id", r.id).select("id");
+        return error ? { error } : d && d.length ? { error: null } : { error: { message: "Không lưu được (không có quyền hoặc hóa đơn không còn)." } };
+      }, "Đã lưu hóa đơn. Công nợ đã tính lại.");
+      if (ok) cancelEdit();
+    } else if (r.kind === "penalty" && pform) {
+      const amount = parseNum(pform.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return setMsg({ ok: false, text: "Mức phạt phải là số lớn hơn 0." });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(pform.due_on)) return setMsg({ ok: false, text: "Hạn thanh toán không hợp lệ." });
+      if (pform.paid && !pform.paid_on) return setMsg({ ok: false, text: "Đã thu thì cần ngày thu." });
+      const ok = await run(async () => {
+        const { data: d, error } = await supabase.from("penalties").update({ amount, due_on: pform.due_on, paid: pform.paid, paid_on: pform.paid ? pform.paid_on : null }).eq("id", r.id).select("id");
+        return error ? { error } : d && d.length ? { error: null } : { error: { message: "Không lưu được." } };
+      }, "Đã lưu khoản phạt. Công nợ đã tính lại.");
+      if (ok) cancelEdit();
+    }
+  };
 
   return (
     <main>
@@ -70,22 +150,86 @@ export default function Debt() {
 
       {hasLedger && (
         <Card>
-          <div className="hd"><p className="h">Hóa đơn còn phải thu</p><span className="sub">{v.open.length} khoản · tổng {vnd(v.total.total)} đ · xếp theo hạn thanh toán</span></div>
-          {v.open.length === 0 ? <div className="sub" style={{ marginTop: 8 }}>Không còn khoản nào chưa thu.</div> : (
+          <div className="hd">
+            <p className="h">{showPaid ? "Sổ hóa đơn và phạt" : "Hóa đơn còn phải thu"}</p>
+            <span className="sub">{openCount} khoản chưa thu · tổng còn phải thu {vnd(v.total.total)} đ · xếp theo hạn thanh toán</span>
+            <label className="sub" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input type="checkbox" checked={showPaid} onChange={(e) => setShowPaid(e.target.checked)} /> Hiện cả khoản đã thu
+            </label>
+          </div>
+          {msg && <div className={msg.ok ? "okbox" : "errbox"} style={{ margin: "10px 0" }} role="status">{msg.text}</div>}
+          {shownRows.length === 0 ? <div className="sub" style={{ marginTop: 8 }}>Không còn khoản nào chưa thu.</div> : (
             <div style={{ overflowX: "auto" }}>
               <table className="t">
-                <thead><tr><th>Gian hàng</th><th>Số hóa đơn</th><th>Nội dung</th><th>Hạn thanh toán</th><th className="r">Còn phải thu</th><th className="r">Tình trạng</th></tr></thead>
+                <thead><tr><th>Gian hàng</th><th>Số hóa đơn</th><th>Nội dung</th><th>Hạn thanh toán</th><th className="r">Số tiền</th><th className="r">Còn phải thu</th><th className="r">Tình trạng</th><th className="r">Thao tác</th></tr></thead>
                 <tbody>
-                  {v.open.map((l) => (
-                    <tr key={l.kind + l.refId}>
-                      <td><Link to={`/gian-hang/${l.tenant_id}`}>{l.shop}</Link></td>
-                      <td>{l.no || "—"}</td>
-                      <td>{l.label}</td>
-                      <td>{fmtDate(l.due_on)}</td>
-                      <td className="r">{vnd(l.open)}</td>
-                      <td className={"r " + (l.overdue > 0 ? "red" : "")}>{l.overdue > 0 ? `quá hạn ${l.overdue} ngày` : l.overdue === 0 ? "đến hạn hôm nay" : `còn ${-l.overdue} ngày`}</td>
-                    </tr>
-                  ))}
+                  {shownRows.map((l) => {
+                    const paid = l.open === 0;
+                    const status = paid ? `đã thu ${fmtDate(l.paid_on)}` : l.overdue > 0 ? `quá hạn ${l.overdue} ngày` : l.overdue === 0 ? "đến hạn hôm nay" : `còn ${-l.overdue} ngày`;
+                    return [
+                      <tr key={l.key} style={paid ? { opacity: 0.7 } : undefined}>
+                        <td><Link to={`/gian-hang/${l.tenant_id}`}>{l.shop}</Link></td>
+                        <td>{l.no || "—"}</td>
+                        <td>{l.label}</td>
+                        <td>{fmtDate(l.due_on)}</td>
+                        <td className="r">{vnd(l.amount)}</td>
+                        <td className="r">{paid ? "0" : vnd(l.open)}{!paid && l.paidAmount > 0 ? <div className="sub">đã thu {vnd(l.paidAmount)}</div> : null}</td>
+                        <td className={"r " + (paid ? "grn" : l.overdue > 0 ? "red" : "")}>{status}</td>
+                        <td className="r" style={{ whiteSpace: "nowrap" }}>
+                          {paid
+                            ? <button type="button" className="lnk" disabled={busy} onClick={() => void unsettle(l, l.shop)}>Bỏ đã thu</button>
+                            : <button type="button" className="lnk" disabled={busy} onClick={() => void settle(l, l.shop)}>Đã thu đủ</button>}{" "}
+                          <button type="button" className="lnk" disabled={busy} onClick={() => (editKey === l.key ? cancelEdit() : startEdit(l))}>{editKey === l.key ? "Đóng" : "Sửa"}</button>
+                        </td>
+                      </tr>,
+                      editKey === l.key && (
+                        <tr key={l.key + "e"}>
+                          <td colSpan={8} style={{ background: "#F7FAFC" }}>
+                            {l.kind === "invoice" && form && (
+                              <div style={{ padding: "6px 0" }}>
+                                <div className="two" style={{ marginBottom: 12 }}>
+                                  <div><label className="lb" htmlFor="di-no">Số hóa đơn</label><input id="di-no" className="in" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="di-ft">Loại phí</label>
+                                    <select id="di-ft" className="in" value={form.fee_type} onChange={(e) => setForm({ ...form, fee_type: e.target.value as InvoiceForm["fee_type"] })}>
+                                      {FEE_TYPES.map((f) => <option key={f} value={f}>{feeLabel(f)}</option>)}
+                                    </select></div>
+                                  <div><label className="lb" htmlFor="di-pe">Kỳ (YYYY-MM)</label><input id="di-pe" className="in" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="2026-11" /></div>
+                                  <div><label className="lb" htmlFor="di-am">Số tiền gồm VAT (đồng)</label><input id="di-am" className="in" inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="di-is">Ngày xuất hóa đơn</label><input id="di-is" className="in" type="date" value={form.issued_on} onChange={(e) => setForm({ ...form, issued_on: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="di-du">Hạn thanh toán</label><input id="di-du" className="in" type="date" value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="di-pa">Đã thu (đồng, để trống nếu chưa thu)</label><input id="di-pa" className="in" inputMode="numeric" value={form.paid_amount === "0" ? "" : form.paid_amount} onChange={(e) => setForm({ ...form, paid_amount: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="di-po">Ngày thu</label><input id="di-po" className="in" type="date" value={form.paid_on} onChange={(e) => setForm({ ...form, paid_on: e.target.value })} /></div>
+                                </div>
+                                <div style={{ marginBottom: 12 }}><label className="lb" htmlFor="di-nt">Ghi chú</label><input id="di-nt" className="in" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
+                                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                  <button type="button" className="bt" disabled={busy} onClick={() => void saveEdit(l)}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</button>
+                                  <button type="button" className="bs" disabled={busy} onClick={cancelEdit}>Hủy</button>
+                                </div>
+                              </div>
+                            )}
+                            {l.kind === "penalty" && pform && (
+                              <div style={{ padding: "6px 0" }}>
+                                <div className="two" style={{ marginBottom: 12 }}>
+                                  <div><label className="lb" htmlFor="dp-am">Mức phạt (đồng)</label><input id="dp-am" className="in" inputMode="numeric" value={pform.amount} onChange={(e) => setPform({ ...pform, amount: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="dp-du">Hạn thanh toán</label><input id="dp-du" className="in" type="date" value={pform.due_on} onChange={(e) => setPform({ ...pform, due_on: e.target.value })} /></div>
+                                  <div><label className="lb" htmlFor="dp-pd">Tình trạng</label>
+                                    <select id="dp-pd" className="in" value={pform.paid ? "1" : "0"} onChange={(e) => setPform({ ...pform, paid: e.target.value === "1", paid_on: e.target.value === "1" && !pform.paid_on ? todayIso : pform.paid_on })}>
+                                      <option value="0">Chưa thu</option><option value="1">Đã thu</option>
+                                    </select></div>
+                                  <div><label className="lb" htmlFor="dp-po">Ngày thu</label><input id="dp-po" className="in" type="date" value={pform.paid_on} onChange={(e) => setPform({ ...pform, paid_on: e.target.value })} /></div>
+                                </div>
+                                <div className="sub" style={{ marginBottom: 10 }}>Loại vi phạm và mô tả sửa ở tab Lập biên bản.</div>
+                                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                  <button type="button" className="bt" disabled={busy} onClick={() => void saveEdit(l)}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</button>
+                                  <button type="button" className="bs" disabled={busy} onClick={cancelEdit}>Hủy</button>
+                                </div>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ),
+                    ];
+                  })}
                 </tbody>
               </table>
             </div>
@@ -97,7 +241,7 @@ export default function Debt() {
         <Card>
           <div className="hd"><p className="h">Theo gian hàng</p><span className="sub">cọc phủ nợ = cọc ÷ nợ quá hạn · lãi = còn nợ × 0,05%/ngày × (ngày quá hạn − 15 ngày ân hạn)</span></div>
           <table className="t">
-            <thead><tr><th>Gian hàng</th><th className="r">Nợ quá hạn</th><th className="r">Chưa đến hạn</th><th className="r">Lâu nhất</th><th className="r">Cọc</th><th className="r">Cọc phủ nợ</th><th className="r">Lãi chậm trả</th></tr></thead>
+            <thead><tr><th>Gian hàng</th><th className="r">Nợ quá hạn</th><th className="r">Chưa đến hạn</th><th className="r">Lâu nhất</th><th className="r">Cọc</th><th className="r">Cọc phủ nợ</th><th className="r">Lãi chậm trả</th><th className="r">Đánh dấu</th></tr></thead>
             <tbody>
               {v.per.filter((p) => p.ds.total > 0).map((p) => {
                 const dep = p.cur?.deposit_amount ?? 0;
@@ -111,6 +255,7 @@ export default function Debt() {
                     <td className="r">{vnd(dep)}</td>
                     <td className={"r " + (cover == null ? "" : cover < 1 ? "red" : "grn")}>{cover == null ? "—" : cover.toFixed(2).replace(".", ",") + "×"}</td>
                     <td className="r">{p.int > 0 ? vnd(p.int) : "—"}</td>
+                    <td className="r" style={{ whiteSpace: "nowrap" }}><button type="button" className="lnk" disabled={busy} onClick={() => void settleTenant(p.t.id, p.t.name)}>Đã thanh toán đủ</button></td>
                   </tr>
                 );
               })}
