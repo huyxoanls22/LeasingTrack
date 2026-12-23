@@ -7,11 +7,12 @@ import {
 import { fmtDate, parseNum, tr, vnd } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import {
-  FEE_TYPES, invoiceToForm, ledgerRows, settleInvoicePatch, settlePenaltyPatch, unsettleInvoicePatch, unsettlePenaltyPatch, validateInvoiceForm,
+  defaultDue, emptyInvoiceForm, invoiceToForm, ledgerRows, newInvoiceRow, settleInvoicePatch, settlePenaltyPatch, unsettleInvoicePatch, unsettlePenaltyPatch, validateInvoiceForm,
   type InvoiceForm, type LedgerRow,
 } from "../lib/ledgerEdit";
 import { feeLabel, iso } from "../lib/domain";
 import { Card } from "../components/ui";
+import InvoiceFields from "../components/InvoiceFields";
 
 interface PenForm { amount: string; due_on: string; paid: boolean; paid_on: string }
 
@@ -21,6 +22,7 @@ export default function Debt() {
   const [editKey, setEditKey] = useState<string | null>(null);
   const [form, setForm] = useState<InvoiceForm | null>(null);
   const [pform, setPform] = useState<PenForm | null>(null);
+  const [add, setAdd] = useState<{ tenantId: string; form: InvoiceForm } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const v = useMemo(() => {
@@ -122,6 +124,25 @@ export default function Debt() {
     }
   };
 
+  // Đổi kỳ thì hạn nhảy theo (ngày 15 tháng sau), trừ khi đã tự sửa hạn
+  const changeAdd = (next: InvoiceForm) =>
+    setAdd((a) => a && {
+      ...a,
+      form: next.period !== a.form.period && a.form.due_on === defaultDue(a.form.period) ? { ...next, due_on: defaultDue(next.period) } : next,
+    });
+  const saveAdd = async () => {
+    if (!add) return;
+    const res = newInvoiceRow(add.tenantId, add.form);
+    if ("error" in res) return setMsg({ ok: false, text: res.error });
+    const ok = await run(async () => {
+      // insert (không upsert): trùng số hóa đơn thì báo lỗi, không ghi đè
+      const { error } = await supabase.from("invoices").insert(res.row).select("id");
+      if (!error) return { error: null };
+      return { error: { message: error.code === "23505" ? "Gian hàng này đã có hóa đơn cùng số và cùng loại phí. Chưa lưu gì; nếu muốn đổi số tiền, bấm Sửa ở dòng đó." : error.message } };
+    }, "Đã thêm hóa đơn. Công nợ đã tính lại.");
+    if (ok) setAdd(null);
+  };
+
   return (
     <main>
       <div className="hd"><h1>Công nợ</h1><span className="sub">tính đến {fmtDate(today.toISOString())} · số đã gồm VAT (theo sổ), phạt từ biên bản</span></div>
@@ -148,16 +169,30 @@ export default function Debt() {
         ))}
       </Card>
 
-      {hasLedger && (
-        <Card>
+      <Card>
           <div className="hd">
             <p className="h">{showPaid ? "Sổ hóa đơn và phạt" : "Hóa đơn còn phải thu"}</p>
             <span className="sub">{openCount} khoản chưa thu · tổng còn phải thu {vnd(v.total.total)} đ · xếp theo hạn thanh toán</span>
             <label className="sub" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
               <input type="checkbox" checked={showPaid} onChange={(e) => setShowPaid(e.target.checked)} /> Hiện cả khoản đã thu
             </label>
+            <button type="button" className="bt" disabled={busy || add != null} onClick={() => { setMsg(null); setAdd({ tenantId: "", form: emptyInvoiceForm(todayIso) }); }}>Thêm hóa đơn</button>
           </div>
           {msg && <div className={msg.ok ? "okbox" : "errbox"} style={{ margin: "10px 0" }} role="status">{msg.text}</div>}
+          {add && (
+            <form onSubmit={(e) => { e.preventDefault(); void saveAdd(); }} style={{ background: "#F7FAFC", padding: 12, margin: "10px 0", borderRadius: 8 }}>
+              <div style={{ marginBottom: 12 }}><label className="lb" htmlFor="ai-tn">Gian hàng</label>
+                <select id="ai-tn" className="in" value={add.tenantId} onChange={(e) => setAdd({ ...add, tenantId: e.target.value })}>
+                  <option value="">— chọn gian hàng —</option>
+                  {data.tenants.map((t) => <option key={t.id} value={t.id}>{t.name}{t.liquidated ? " (đã thanh lý)" : ""}</option>)}
+                </select></div>
+              <InvoiceFields id="ai" form={add.form} onChange={changeAdd} />
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button type="submit" className="bt" disabled={busy}>{busy ? "Đang lưu…" : "Lưu hóa đơn"}</button>
+                <button type="button" className="bs" disabled={busy} onClick={() => { setAdd(null); setMsg(null); }}>Hủy</button>
+              </div>
+            </form>
+          )}
           {shownRows.length === 0 ? <div className="sub" style={{ marginTop: 8 }}>Không còn khoản nào chưa thu.</div> : (
             <div style={{ overflowX: "auto" }}>
               <table className="t">
@@ -187,20 +222,7 @@ export default function Debt() {
                           <td colSpan={8} style={{ background: "#F7FAFC" }}>
                             {l.kind === "invoice" && form && (
                               <div style={{ padding: "6px 0" }}>
-                                <div className="two" style={{ marginBottom: 12 }}>
-                                  <div><label className="lb" htmlFor="di-no">Số hóa đơn</label><input id="di-no" className="in" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} /></div>
-                                  <div><label className="lb" htmlFor="di-ft">Loại phí</label>
-                                    <select id="di-ft" className="in" value={form.fee_type} onChange={(e) => setForm({ ...form, fee_type: e.target.value as InvoiceForm["fee_type"] })}>
-                                      {FEE_TYPES.map((f) => <option key={f} value={f}>{feeLabel(f)}</option>)}
-                                    </select></div>
-                                  <div><label className="lb" htmlFor="di-pe">Kỳ (YYYY-MM)</label><input id="di-pe" className="in" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="2026-11" /></div>
-                                  <div><label className="lb" htmlFor="di-am">Số tiền gồm VAT (đồng)</label><input id="di-am" className="in" inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div>
-                                  <div><label className="lb" htmlFor="di-is">Ngày xuất hóa đơn</label><input id="di-is" className="in" type="date" value={form.issued_on} onChange={(e) => setForm({ ...form, issued_on: e.target.value })} /></div>
-                                  <div><label className="lb" htmlFor="di-du">Hạn thanh toán</label><input id="di-du" className="in" type="date" value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} /></div>
-                                  <div><label className="lb" htmlFor="di-pa">Đã thu (đồng, để trống nếu chưa thu)</label><input id="di-pa" className="in" inputMode="numeric" value={form.paid_amount === "0" ? "" : form.paid_amount} onChange={(e) => setForm({ ...form, paid_amount: e.target.value })} /></div>
-                                  <div><label className="lb" htmlFor="di-po">Ngày thu</label><input id="di-po" className="in" type="date" value={form.paid_on} onChange={(e) => setForm({ ...form, paid_on: e.target.value })} /></div>
-                                </div>
-                                <div style={{ marginBottom: 12 }}><label className="lb" htmlFor="di-nt">Ghi chú</label><input id="di-nt" className="in" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
+                                <InvoiceFields id="di" form={form} onChange={setForm} />
                                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                                   <button type="button" className="bt" disabled={busy} onClick={() => void saveEdit(l)}>{busy ? "Đang lưu…" : "Lưu thay đổi"}</button>
                                   <button type="button" className="bs" disabled={busy} onClick={cancelEdit}>Hủy</button>
@@ -234,8 +256,7 @@ export default function Debt() {
               </table>
             </div>
           )}
-        </Card>
-      )}
+      </Card>
 
       {hasLedger && (
         <Card>

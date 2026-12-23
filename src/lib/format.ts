@@ -37,3 +37,36 @@ export const parseNum = (s: string | number): number => {
   if (/^\d{1,3}\.\d{3}$/.test(t)) return parseFloat(t.replace(".", ""));
   return parseFloat(t);
 };
+
+const clean = (s: string | number, extra: RegExp): string => String(s).trim().replace(/\s/g, "").replace(extra, "");
+
+/**
+ * Số tiền: "1.234.567", "1,234,567", "1.234.567,5", "1,234,567.89", "500.000đ", "0,05".
+ * Từ chối chuỗi lạ (NaN) thay vì đọc phần đầu: "15tr", "12abc", "1,00,000".
+ * Một dấu phân cách + đúng 3 chữ số sau và phần trước bắt đầu bằng 1-9 (tối đa 3 chữ số) là hàng nghìn ("15.000", "500,000").
+ * Số lẻ nhỏ như "0.125" hoặc "0,05" là phần thập phân.
+ */
+export const parseMoney = (s: string | number): number => {
+  if (typeof s === "number") return s;
+  const t = clean(s, /(đ|vnđ|vnd)$/i);
+  if (!/^-?[\d.,]+$/.test(t) || /^-?[.,]|[.,]$/.test(t)) return NaN;
+  const neg = t.startsWith("-");
+  const u = neg ? t.slice(1) : t;
+  const sign = neg ? -1 : 1;
+  const hasDot = u.includes("."), hasComma = u.includes(",");
+  if (hasDot && hasComma) {
+    const decimalIsComma = u.lastIndexOf(",") > u.lastIndexOf(".");
+    const re = decimalIsComma ? /^\d{1,3}(\.\d{3})*,\d+$/ : /^\d{1,3}(,\d{3})*\.\d+$/;
+    if (!re.test(u)) return NaN;
+    return sign * parseFloat(decimalIsComma ? u.replace(/\./g, "").replace(",", ".") : u.replace(/,/g, ""));
+  }
+  const sep = hasDot ? "." : hasComma ? "," : "";
+  if (!sep) return /^\d+$/.test(u) ? sign * parseFloat(u) : NaN;
+  const parts = u.split(sep);
+  if (parts.length > 2) {
+    // nhiều dấu giống nhau: phải là nhóm nghìn chuẩn
+    return /^\d{1,3}(\.\d{3})+$/.test(u.replace(/,/g, ".")) ? sign * parseFloat(parts.join("")) : NaN;
+  }
+  if (/^[1-9]\d{0,2}$/.test(parts[0]) && /^\d{3}$/.test(parts[1])) return sign * parseFloat(parts.join(""));
+  return /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1]) ? sign * parseFloat(parts[0] + "." + parts[1]) : NaN;
+};

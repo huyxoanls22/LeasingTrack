@@ -1,5 +1,5 @@
 import { daysBetween, feeLabel, toDate } from "./domain";
-import { parseNum } from "./format";
+import { parseMoney } from "./format";
 import type { FeeType, Invoice, Penalty } from "./types";
 
 /** Một dòng sổ công nợ (hóa đơn thu hoặc phạt), kể cả đã thu, để hiện, sửa và đánh dấu. */
@@ -63,8 +63,8 @@ const isDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.
 
 /** Kiểm tra form sửa hóa đơn; trả về bản vá gửi lên Supabase hoặc câu báo lỗi. */
 export function validateInvoiceForm(f: InvoiceForm): { patch: Partial<Invoice> } | { error: string } {
-  const amount = parseNum(f.amount);
-  const paid = f.paid_amount.trim() === "" ? 0 : parseNum(f.paid_amount);
+  const amount = parseMoney(f.amount);
+  const paid = f.paid_amount.trim() === "" ? 0 : parseMoney(f.paid_amount);
   if (!f.invoice_no.trim()) return { error: "Thiếu số hóa đơn." };
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(f.period)) return { error: "Kỳ phải dạng YYYY-MM, ví dụ 2026-11." };
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Số tiền (gồm VAT) phải là số lớn hơn 0." };
@@ -86,3 +86,22 @@ export const invoiceToForm = (i: Invoice): InvoiceForm => ({
   invoice_no: i.invoice_no, period: i.period, fee_type: i.fee_type, amount: String(i.amount), issued_on: i.issued_on ?? "", due_on: i.due_on,
   paid_amount: String(i.paid_amount), paid_on: i.paid_on ?? "", note: i.note ?? "",
 });
+
+export const emptyInvoiceForm = (today: string): InvoiceForm => ({
+  invoice_no: "", period: today.slice(0, 7), fee_type: "rent", amount: "", issued_on: today, due_on: defaultDue(today.slice(0, 7)),
+  paid_amount: "", paid_on: "", note: "",
+});
+
+/** Hạn mặc định: ngày 15 của tháng sau kỳ. Trả chuỗi rỗng nếu kỳ chưa hợp lệ. */
+export function defaultDue(period: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return "";
+  const [y, m] = period.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 15)).toISOString().slice(0, 10);
+}
+
+/** Hóa đơn phải thu mới nhập tay. */
+export function newInvoiceRow(tenantId: string, f: InvoiceForm): { row: Partial<Invoice> } | { error: string } {
+  if (!tenantId) return { error: "Chọn gian hàng." };
+  const res = validateInvoiceForm(f);
+  return "error" in res ? res : { row: { ...res.patch, tenant_id: tenantId, direction: "thu" } };
+}
