@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { addDays, iso, toDate } from "../lib/domain";
-import { parseDate, parseNum } from "../lib/format";
+import { parseDate, parseMoney, parseNum } from "../lib/format";
 import type { Term } from "../lib/types";
 
 interface Props {
@@ -41,6 +41,7 @@ export default function TermForm({ tenantId, terms, base, onDone, onCancel }: Pr
   const [busy, setBusy] = useState(false);
 
   const num = (s: string, d = 0) => (s.trim() === "" ? d : parseNum(s));
+  const money = (s: string) => (s.trim() === "" ? 0 : parseMoney(s));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -52,17 +53,20 @@ export default function TermForm({ tenantId, terms, base, onDone, onCancel }: Pr
     if (t < f) return setErr("Ngày kết thúc trước ngày bắt đầu");
     const w = waive.trim() ? parseDate(waive) ?? (/^\d{4}-\d{2}-\d{2}$/.test(waive) ? waive : null) : null;
     if (waive.trim() && !w) return setErr("Ngày miễn MGF sai định dạng");
-    const a = num(area), m = num(mgf), p = num(pct);
+    const bad = ([["MGF", mgf], ["Phí dịch vụ", svc], ["Phí nhân sự", staff], ["Thuê kho", storage], ["Tiền cọc", dep]] as const)
+      .filter(([, s]) => Number.isNaN(money(s))).map(([n]) => n);
+    if (bad.length) return setErr("Không đọc được số tiền ở ô: " + bad.join(", "));
+    const a = num(area), m = money(mgf), p = num(pct);
     if (!(a > 0)) return setErr("Diện tích phải lớn hơn 0");
     if (struct !== "pct" && !(m > 0)) return setErr("Nhập giá thuê tối thiểu (MGF)");
     if (struct !== "fixed" && !(p > 0)) return setErr("Nhập % doanh thu");
-    const dp = num(dep);
+    const dp = money(dep);
     const depMonths = m > 0 ? Number((dp / (mgfUnit === "fixed" ? m : m * a)).toFixed(7)) : 0;
 
     const row = {
       tenant_id: tenantId, kind, label: label.trim(), effective_from: f, effective_to: t, area: a, price_structure: struct,
-      mgf_amount: m, mgf_unit: mgfUnit, pct: p, svc_amount: svc.trim() === "" ? null : num(svc), svc_unit: svcUnit, svc_pct: num(svcPct),
-      staff_fee: num(staff), storage_fee: num(storage), deposit_amount: dp, deposit_months: depMonths, mgf_waive_to: w,
+      mgf_amount: m, mgf_unit: mgfUnit, pct: p, svc_amount: svc.trim() === "" ? null : money(svc), svc_unit: svcUnit, svc_pct: num(svcPct),
+      staff_fee: money(staff), storage_fee: money(storage), deposit_amount: dp, deposit_months: depMonths, mgf_waive_to: w,
       grace_days: num(grace, 15), late_interest_pct: num(interest, 0.05), note: note.trim() || null, source_file: file.trim() || null,
     };
 

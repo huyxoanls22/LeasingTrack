@@ -5,7 +5,7 @@ import {
   activeOrLatest, contractStatus, coverMonths, debtLines, deviations, expectedFee, expectedGross, feeLabel, lateInterest, mgfMonthly, mgfStatus,
   minBillGross, prevYearPeriod, summarizeDebt, svcMonthly, termsOf, termAt, toDate,
 } from "../lib/domain";
-import { fmtDate, num, parseNum, vnd } from "../lib/format";
+import { fmtDate, num, parseMoney, vnd } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { violationByCode } from "../lib/penalties";
 import { Card, Kpi } from "../components/ui";
@@ -36,7 +36,8 @@ export default function TenantDetail() {
 
   // máy tính thử: kỳ chọn dùng điều khoản có hiệu lực tại đầu kỳ, rơi về điều khoản gần nhất
   const periodTerm = /^\d{4}-\d{2}$/.test(period) ? termAt(ts, toDate(period + "-15")) ?? cur : cur;
-  const revNum = revIn.trim() === "" ? null : parseNum(revIn);
+  const typed = revIn.trim() === "" ? NaN : parseMoney(revIn);
+  const revNum = Number.isFinite(typed) ? typed : null;
   const stored = revs.find((r) => r.period === period)?.amount;
   const revenue = revNum ?? stored ?? null;
   const prevRev = revs.find((r) => r.period === prevYearPeriod(period))?.amount ?? null;

@@ -3,7 +3,7 @@ import { useData } from "../lib/store";
 import { supabase } from "../lib/supabase";
 import { VIOLATIONS, amountFor, violationByCode } from "../lib/penalties";
 import { nextLevel, penaltyDue } from "../lib/domain";
-import { fmtDate, parseNum, vnd } from "../lib/format";
+import { fmtDate, parseMoney, vnd } from "../lib/format";
 import { Card } from "../components/ui";
 import type { Penalty } from "../lib/types";
 
@@ -23,7 +23,7 @@ export default function Minutes() {
   const v = violationByCode(code)!;
   const level = tenantId ? nextLevel(data.penalties, tenantId, code) : 1;
   const catalog = amountFor(v, level);
-  const amount = code === "other" ? (manual === "" ? 0 : parseNum(manual)) : catalog;
+  const amount = code === "other" ? (manual === "" ? 0 : parseMoney(manual)) : catalog;
   const lvIdx = Math.min(level, 3) - 1;
 
   const history = useMemo(
@@ -65,7 +65,7 @@ export default function Minutes() {
 
   const saveEdit = async () => {
     const lv = Math.trunc(Number(ef.level));
-    const amt = parseNum(ef.amount);
+    const amt = parseMoney(ef.amount);
     if (!editId) return;
     if (!ef.date) return setMsg({ ok: false, text: "Chọn ngày vi phạm" });
     if (!isFinite(lv) || lv < 1) return setMsg({ ok: false, text: "Lần vi phạm phải từ 1 trở lên" });

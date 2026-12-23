@@ -1,5 +1,5 @@
 import type { FeeType, Tenant } from "./types";
-import { parseNum } from "./format";
+import { parseMoney } from "./format";
 
 export const strip = (s: string): string =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim();
@@ -125,13 +125,13 @@ export function validateLedger(rows: Record<string, unknown>[], tenants: Tenant[
     if (!invoice_no) return void errors.push({ line, msg: "Thiếu số hóa đơn" });
     const period = parsePeriod(r.period);
     if (!period) return void errors.push({ line, msg: `Kỳ "${String(r.period ?? "")}" sai định dạng (dùng 2026-10 hoặc 10/2026)` });
-    const amount = parseNum(r.amount as string | number);
+    const amount = parseMoney(r.amount as string | number);
     if (!isFinite(amount) || amount === 0) return void errors.push({ line, msg: "Số tiền không hợp lệ" });
     const due_on = parseAnyDate(r.due);
     if (!due_on) return void errors.push({ line, msg: "Thiếu hoặc sai hạn thanh toán (dd/mm/yyyy)" });
     const dirRaw = key(String(r.direction ?? "thu"));
     const direction: "thu" | "tra" = dirRaw === "tra" ? "tra" : "thu";
-    const paid = r.paid == null || r.paid === "" ? 0 : parseNum(r.paid as string | number);
+    const paid = r.paid == null || r.paid === "" ? 0 : parseMoney(r.paid as string | number);
     if (!isFinite(paid) || paid < 0) return void errors.push({ line, msg: "Số tiền đã thu không hợp lệ" });
     if (paid > Math.abs(amount)) return void errors.push({ line, msg: "Đã thu lớn hơn số tiền hóa đơn" });
     const dupe = `${tn.id}|${invoice_no}|${fee}`;
@@ -158,7 +158,7 @@ export function validateRevenue(rows: Record<string, unknown>[], tenants: Tenant
     if (!tn) return void errors.push({ line, msg: `Không nhận ra gian hàng "${String(r.tenant ?? "")}"` });
     const period = parsePeriod(r.period);
     if (!period) return void errors.push({ line, msg: `Kỳ "${String(r.period ?? "")}" sai định dạng` });
-    const amount = parseNum(r.revenue as string | number);
+    const amount = parseMoney(r.revenue as string | number);
     if (!isFinite(amount) || amount < 0) return void errors.push({ line, msg: "Doanh thu không hợp lệ" });
     const dupe = `${tn.id}|${period}`;
     if (seen.has(dupe)) return void errors.push({ line, msg: `Trùng kỳ ${period} của ${tn.name}` });

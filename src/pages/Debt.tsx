@@ -4,7 +4,7 @@ import { useData } from "../lib/store";
 import {
   activeOrLatest, BUCKETS, bucketIndex, debtLines, lateInterest, summarizeDebt, termsOf, minBillGross,
 } from "../lib/domain";
-import { fmtDate, parseNum, tr, vnd } from "../lib/format";
+import { fmtDate, parseMoney, tr, vnd } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import {
   defaultDue, emptyInvoiceForm, invoiceToForm, ledgerRows, newInvoiceRow, settleInvoicePatch, settlePenaltyPatch, unsettleInvoicePatch, unsettlePenaltyPatch, validateInvoiceForm,
@@ -91,6 +91,15 @@ export default function Debt() {
       return bad ? { error: { message: bad.error?.message ?? "Một số khoản không cập nhật được (không có quyền hoặc dòng không còn). Tải lại trang để xem tình trạng." } } : { error: null };
     }, `Đã đánh dấu ${name} thanh toán đủ ${mine.length} khoản, ${vnd(sum)} đ.`);
   };
+  const removeInvoice = async (r: LedgerRow, shop: string) => {
+    const warn = r.paidAmount > 0 ? `\n\nHóa đơn này đã ghi nhận thu ${vnd(r.paidAmount)} đ. Xóa là mất luôn ghi nhận thu.` : "";
+    if (!window.confirm(`Xóa hóa đơn này? Không khôi phục được.\n\n${shop} · ${r.label}${r.no ? " · HĐ " + r.no : ""} · ${vnd(r.amount)} đ${warn}`)) return;
+    const ok = await run(async () => {
+      const { data: d, error } = await supabase.from("invoices").delete().eq("id", r.id).select("id");
+      return error ? { error } : d && d.length ? { error: null } : { error: { message: "Không xóa được (không có quyền hoặc hóa đơn không còn)." } };
+    }, `Đã xóa hóa đơn: ${shop}, ${r.label}. Công nợ đã tính lại.`);
+    if (ok && editKey === r.key) cancelEdit();
+  };
   const startEdit = (r: LedgerRow) => {
     setMsg(null); setEditKey(r.key);
     if (r.kind === "invoice") {
@@ -112,7 +121,7 @@ export default function Debt() {
       }, "Đã lưu hóa đơn. Công nợ đã tính lại.");
       if (ok) cancelEdit();
     } else if (r.kind === "penalty" && pform) {
-      const amount = parseNum(pform.amount);
+      const amount = parseMoney(pform.amount);
       if (!Number.isFinite(amount) || amount <= 0) return setMsg({ ok: false, text: "Mức phạt phải là số lớn hơn 0." });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(pform.due_on)) return setMsg({ ok: false, text: "Hạn thanh toán không hợp lệ." });
       if (pform.paid && !pform.paid_on) return setMsg({ ok: false, text: "Đã thu thì cần ngày thu." });
@@ -215,6 +224,7 @@ export default function Debt() {
                             ? <button type="button" className="lnk" disabled={busy} onClick={() => void unsettle(l, l.shop)}>Bỏ đã thu</button>
                             : <button type="button" className="lnk" disabled={busy} onClick={() => void settle(l, l.shop)}>Đã thu đủ</button>}{" "}
                           <button type="button" className="lnk" disabled={busy} onClick={() => (editKey === l.key ? cancelEdit() : startEdit(l))}>{editKey === l.key ? "Đóng" : "Sửa"}</button>
+                          {l.kind === "invoice" && <>{" "}<button type="button" className="lnk" style={{ color: "var(--red)" }} disabled={busy} onClick={() => void removeInvoice(l, l.shop)}>Xóa</button></>}
                         </td>
                       </tr>,
                       editKey === l.key && (

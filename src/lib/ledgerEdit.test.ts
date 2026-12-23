@@ -3,6 +3,7 @@ import { debtLines, summarizeDebt } from "./domain";
 import { defaultDue, emptyInvoiceForm, newInvoiceRow } from "./ledgerEdit";
 import { parseMoney } from "./format";
 import type { Invoice } from "./types";
+import { validateLedger, validateRevenue } from "./ledger";
 
 const form = { ...emptyInvoiceForm("2026-12-23"), invoice_no: "HD-1", period: "2026-11", amount: "1,000,000", due_on: "2026-12-15" };
 
@@ -27,5 +28,16 @@ describe("thêm hóa đơn tay", () => {
     const lines = debtLines([{ ...res.row, id: "i1" } as Invoice], [], new Date("2026-12-23T00:00:00Z"));
     expect(summarizeDebt(lines)).toMatchObject({ total: 1000000, overdue: 1000000, buckets: [1000000, 0, 0, 0, 0] });
     expect(lines[0].tenant_id).toBe("t1");
+  });
+});
+
+describe("nhập file đọc đúng số tiền", () => {
+  const tenants = [{ id: "t1", code: "A", name: "Gian A", legal_name: null, liquidated: false, notes: null }];
+  const row = (amount: unknown) => ({ "Gian hàng": "Gian A", "Số hóa đơn": "HD-1", "Kỳ": "2026-11", "Loại phí": "Tiền thuê", "Số tiền gồm VAT": amount, "Hạn thanh toán": "15/12/2026" });
+  it("'1,000,000' là một triệu, chuỗi lạ bị báo lỗi", () => {
+    expect(validateLedger([row("1,000,000")], tenants).ok[0].amount).toBe(1000000);
+    expect(validateLedger([row(1000000)], tenants).ok[0].amount).toBe(1000000);
+    expect(validateLedger([row("15tr")], tenants).errors).toHaveLength(1);
+    expect(validateRevenue([{ "Gian hàng": "Gian A", "Kỳ": "2026-11", "Doanh thu chưa VAT": "25,000,000" }], tenants).ok[0].amount).toBe(25000000);
   });
 });
